@@ -72,12 +72,6 @@ const callGemini = async (systemPrompt: string, userPrompt: string) => {
     }
 };
 
-const getStatColor = (val: number) => {
-    if (val > 50) return '#66BB6A';
-    if (val > 20) return '#FFCA28';
-    return '#EF5350';
-};
-
 // --- 5. Actions (Depend on isBusy) ---
 
 const sendMessage = async () => {
@@ -459,49 +453,32 @@ onUnmounted(() => {
 });
 </script>
 <template>
-    <div id="canvas-container"></div>
     <div id="app">
+        <div id="canvas-container"></div>
         <div class="night-overlay" :class="{ active: isSleeping }"></div>
 
         <div class="ui-container">
             <!-- Stats -->
-            <div class="stats-bar" v-if="isAlive">
-                <div class="stat-item">
-                    <span class="stat-label">Hunger</span>
-                    <div class="progress-bg">
-                        <div class="progress-fill" :style="{ width: stats.hunger + '%', backgroundColor: getStatColor(stats.hunger) }"></div>
-                    </div>
-                </div>
-                <div class="stat-item">
-                    <span class="stat-label">Energy</span>
-                    <div class="progress-bg">
-                        <div class="progress-fill" :style="{ width: stats.energy + '%', backgroundColor: getStatColor(stats.energy) }"></div>
-                    </div>
-                </div>
-                <div class="stat-item">
-                    <span class="stat-label">Fun</span>
-                    <div class="progress-bg">
-                        <div class="progress-fill" :style="{ width: stats.fun + '%', backgroundColor: getStatColor(stats.fun) }"></div>
-                    </div>
-                </div>
-                <div class="stat-item">
-                    <span class="stat-label">Hygiene</span>
-                    <div class="progress-bg">
-                        <div class="progress-fill" :style="{ width: stats.hygiene + '%', backgroundColor: getStatColor(stats.hygiene) }"></div>
-                    </div>
-                </div>
-            </div>
+             <Stats
+                :isAlive="isAlive"
+                :hunger="stats.hunger"
+                :energy="stats.energy"
+                :fun="stats.fun"
+                :hygiene="stats.hygiene"
+            />
 
             <!-- Speech Bubble -->
-            <div class="status-message" v-if="displayText && isAlive">
-                {{ displayText }}
-            </div>
-            <div class="status-message" v-else-if="isGenerating" style="font-size: 16px; color: #666;">
-                <span class="loading-dots">Thinking</span>
-            </div>
-            <div class="status-message" v-else-if="poopCount > 0 && isAlive" style="color: #5D4037;">
-                It smells in here! 💩
-            </div>
+             <StatusMessage v-if="displayText || isGenerating || (poopCount > 0 && isAlive)">
+                 <div class="message" v-if="displayText && isAlive">
+                     {{ displayText }}
+                 </div>
+                 <div class="message" v-else-if="isGenerating" style="font-size: 16px; color: #666;">
+                     <span class="loading-dots">Thinking</span>
+                 </div>
+                 <div class="message" v-else-if="poopCount > 0 && isAlive" style="color: #5D4037;">
+                     It smells in here! 💩
+                 </div>
+             </StatusMessage>
 
             <!-- Chat Interface -->
             <div class="chat-interface" v-if="showChat && isAlive && !isSleeping">
@@ -510,24 +487,17 @@ onUnmounted(() => {
             </div>
 
             <!-- Controls -->
-            <div class="controls" v-if="isAlive">
-                <button @click="feed" :disabled="isBusy" class="btn-feed">
-                    🍖 Feed
-                </button>
-                <button @click="play" :disabled="isBusy || isSleeping" class="btn-play">
-                    🎾 Play
-                </button>
-                <button @click="toggleSleep" :disabled="isBusy && !isSleeping" class="btn-sleep">
-                    <span v-if="!isSleeping">💤 Sleep</span>
-                    <span v-else>☀️ Wake Up</span>
-                </button>
-                <button @click="clean" :disabled="isBusy || poopCount === 0 || isSleeping" class="btn-clean">
-                    🧹 Clean
-                </button>
-                <button @click="toggleChat" :disabled="isSleeping" class="btn-chat">
-                    ✨ Chat
-                </button>
-            </div>
+             <Controls
+                :isAlive="isAlive"
+                :isBusy="isBusy"
+                :isSleeping="isSleeping"
+                :poopCount="poopCount"
+                @feed="feed"
+                @play="play"
+                @toggleSleep="toggleSleep"
+                @clean="clean"
+                @toggleChat="toggleChat"
+            />
         </div>
 
         <!-- Game Over -->
@@ -561,138 +531,7 @@ onUnmounted(() => {
     pointer-events: none;
 }
 
-.stats-bar {
-    display: flex;
-    gap: 15px;
-    background: rgba(255, 255, 255, 0.9);
-    padding: 15px;
-    border-radius: 20px;
-    border: 3px solid #333; /* Cartoon outline */
-    box-shadow: 5px 5px 0px rgba(0,0,0,0.2);
-    max-width: 600px;
-    margin: 0 auto;
-    pointer-events: auto;
-    flex-wrap: wrap;
-    justify-content: center;
-}
 
-.stat-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 80px;
-}
-
-.stat-label {
-    font-weight: bold;
-    font-size: 14px;
-    color: #333;
-    font-family: 'Fredoka One', cursive;
-    margin-bottom: 5px;
-    text-transform: uppercase;
-}
-
-.progress-bg {
-    width: 100%;
-    height: 12px;
-    background: #333;
-    border-radius: 6px;
-    overflow: hidden;
-    border: 2px solid #333;
-}
-
-.progress-fill {
-    height: 100%;
-    transition: width 0.5s ease, background-color 0.5s ease;
-}
-
-.controls {
-    margin-top: auto;
-    display: flex;
-    justify-content: center;
-    gap: 15px;
-    padding-bottom: 30px;
-    pointer-events: auto;
-    flex-wrap: wrap;
-}
-
-button {
-    background: white;
-    border: 3px solid #333;
-    padding: 12px 20px;
-    border-radius: 15px;
-    font-family: 'Fredoka One', cursive;
-    font-size: 16px;
-    color: #333;
-    box-shadow: 4px 4px 0px #333;
-    cursor: pointer;
-    transition: transform 0.1s, box-shadow 0.1s;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-button:active {
-    transform: translate(2px, 2px);
-    box-shadow: 2px 2px 0px #333;
-}
-
-button:disabled {
-    opacity: 0.6;
-    filter: grayscale(1);
-    cursor: not-allowed;
-    transform: none;
-    box-shadow: none;
-    background: #eee;
-}
-
-.btn-feed:hover { background-color: #FFCCBC; }
-.btn-play:hover { background-color: #BBDEFB; }
-.btn-sleep:hover { background-color: #D1C4E9; }
-.btn-clean:hover { background-color: #C8E6C9; }
-.btn-chat { color: #E91E63; }
-.btn-chat:hover { background-color: #F8BBD0; }
-
-.status-message {
-    position: absolute;
-    top: 140px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: white;
-    padding: 15px 25px;
-    border-radius: 30px;
-    border: 3px solid #333;
-    font-family: 'Fredoka One', cursive;
-    font-size: 20px;
-    color: #333;
-    box-shadow: 5px 5px 0 rgba(0,0,0,0.1);
-    pointer-events: none;
-    max-width: 80%;
-    text-align: center;
-    z-index: 20;
-}
-
-.status-message::after {
-    content: '';
-    position: absolute;
-    bottom: -15px;
-    left: 50%;
-    transform: translateX(-50%);
-    border-width: 15px 15px 0;
-    border-style: solid;
-    border-color: #333 transparent transparent transparent;
-}
-.status-message::before {
-    content: '';
-    position: absolute;
-    bottom: -10px;
-    left: 50%;
-    transform: translateX(-50%);
-    border-width: 12px 12px 0;
-    border-style: solid;
-    border-color: white transparent transparent transparent;
-    z-index: 1;
-}
 
 .chat-interface {
     position: absolute;
