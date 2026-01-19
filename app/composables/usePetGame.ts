@@ -1,15 +1,8 @@
-
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
-import * as THREE from 'three';
+import { createPetRenderer } from './usePetRenderer';
+import type { PetAction, PetStats } from '~/types/pet';
 
-export type PetStats = {
-  hunger: number;
-  energy: number;
-  fun: number;
-  hygiene: number;
-};
-
-export type PetAction = 'eating' | 'playing' | 'cleaning' | null;
+export type { PetAction, PetStats } from '~/types/pet';
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent';
 const MAX_RETRIES = 3;
@@ -24,13 +17,14 @@ export const usePetGame = (apiKey = '') => {
   const currentAction = ref<PetAction>(null);
   const isSleeping = ref(false);
   const poopCount = ref(0);
-  const poopObjects: THREE.Mesh[] = [];
 
   const showChat = ref(false);
   const chatMessage = ref('');
   const customResponse = ref('');
   const dreamText = ref('');
   const isGenerating = ref(false);
+
+  const renderer = createPetRenderer();
 
   const isBusy = computed(() => Boolean(currentAction.value) || isSleeping.value || isGenerating.value);
 
@@ -51,18 +45,8 @@ export const usePetGame = (apiKey = '') => {
     }
   });
 
-  let scene: THREE.Scene;
-  let camera: THREE.PerspectiveCamera;
-  let renderer: THREE.WebGLRenderer;
-  let petGroup: THREE.Object3D;
-  let petBody: THREE.Mesh;
-  let leftEye: THREE.Mesh;
-  let rightEye: THREE.Mesh;
-  let zzzGroup: THREE.Object3D;
-  let animationFrameId = 0;
   let gameInterval: ReturnType<typeof setInterval> | undefined;
   let actionTimeout: ReturnType<typeof setTimeout> | undefined;
-  let time = 0;
 
   const adjustStats = (deltas: Partial<Record<keyof PetStats, number>>) => {
     (Object.keys(deltas) as (keyof PetStats)[]).forEach((key) => {
@@ -149,37 +133,33 @@ export const usePetGame = (apiKey = '') => {
   const toggleSleep = () => {
     if (currentAction.value) return;
     isSleeping.value = !isSleeping.value;
-
-    if (!petBody || !petGroup) return;
-
     if (isSleeping.value) {
-      petBody.scale.set(1.1, 0.8, 1.1);
-      petGroup.position.y = -0.4;
       showChat.value = false;
       customResponse.value = '';
       dreamText.value = '';
       generateDream();
     } else {
-      petBody.scale.set(1, 1, 1);
-      petGroup.position.y = 0;
       dreamText.value = '';
     }
+    renderer.setSleeping(isSleeping.value);
   };
 
   const die = (reason: string) => {
     isAlive.value = false;
     deathReason.value = reason;
-    if (petGroup) petGroup.rotation.z = Math.PI / 2;
+    renderer.setAlive(false);
   };
 
   const startAction = (actionName: Exclude<PetAction, null>, duration: number) => {
     if (isBusy.value) return;
     clearActionTimeout();
     currentAction.value = actionName;
+    renderer.setAction(actionName);
     customResponse.value = '';
 
     actionTimeout = setTimeout(() => {
       currentAction.value = null;
+      renderer.setAction(null);
       actionTimeout = undefined;
     }, duration);
   };
@@ -214,208 +194,13 @@ export const usePetGame = (apiKey = '') => {
     }
   };
 
-  const createZTexture = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 64;
-    const context = canvas.getContext('2d');
-    if (!context) return new THREE.CanvasTexture(canvas);
-    context.font = 'bold 40px "Fredoka One", sans-serif';
-    context.fillStyle = '#333';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillText('Z', 32, 32);
-    return new THREE.CanvasTexture(canvas);
-  };
-
-  const resetZSprite = (sprite: THREE.Sprite, index: number) => {
-    sprite.position.set((Math.random() - 0.5) * 0.5, 2.5, (Math.random() - 0.5) * 0.5);
-    sprite.material.opacity = 0;
-    sprite.userData.delay = index * 40;
-  };
-
-  const initThreeJS = () => {
-    if (typeof document === 'undefined') return;
-    const container = document.getElementById('canvas-container');
-    if (!container) return;
-
-    scene = new THREE.Scene();
-    scene.background = new THREE.Color('#b2ebf2');
-    scene.fog = new THREE.Fog('#b2ebf2', 10, 25);
-
-    camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
-    camera.position.set(0, 2, 8);
-    camera.lookAt(0, 0.5, 0);
-
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    container.appendChild(renderer.domElement);
-
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
-    scene.add(ambientLight);
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-    dirLight.position.set(5, 10, 7);
-    dirLight.castShadow = true;
-    scene.add(dirLight);
-
-    const createToonMaterial = (color: string) => new THREE.MeshToonMaterial({ color, gradientMap: null });
-
-    const planeGeometry = new THREE.PlaneGeometry(100, 100);
-    const planeMaterial = createToonMaterial('#81C784');
-    const plane = new THREE.Mesh(planeGeometry, planeMaterial);
-    plane.rotation.x = -Math.PI / 2;
-    plane.receiveShadow = true;
-    scene.add(plane);
-
-    petGroup = new THREE.Group();
-
-    const bodyGeometry = new THREE.SphereGeometry(1, 32, 32);
-    const bodyMaterial = createToonMaterial('#FF8A65');
-    const outlineMaterial = new THREE.MeshBasicMaterial({ color: '#000000', side: THREE.BackSide });
-    const outlineMesh = new THREE.Mesh(bodyGeometry, outlineMaterial);
-    outlineMesh.scale.set(1.03, 1.03, 1.03);
-
-    petBody = new THREE.Mesh(bodyGeometry, bodyMaterial);
-    petBody.position.y = 1;
-    petBody.castShadow = true;
-    petBody.add(outlineMesh);
-    petGroup.add(petBody);
-
-    const eyeGeo = new THREE.SphereGeometry(0.12, 16, 16);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: '#000000' });
-    const sparkleGeo = new THREE.SphereGeometry(0.04, 8, 8);
-    const sparkleMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF' });
-
-    leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-    leftEye.position.set(-0.35, 1.3, 0.85);
-    const leftSparkle = new THREE.Mesh(sparkleGeo, sparkleMat);
-    leftSparkle.position.set(-0.05, 0.05, 0.1);
-    leftEye.add(leftSparkle);
-    petGroup.add(leftEye);
-
-    rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-    rightEye.position.set(0.35, 1.3, 0.85);
-    const rightSparkle = new THREE.Mesh(sparkleGeo, sparkleMat);
-    rightSparkle.position.set(-0.05, 0.05, 0.1);
-    rightEye.add(rightSparkle);
-    petGroup.add(rightEye);
-
-    const blushGeo = new THREE.CircleGeometry(0.15, 16);
-    const blushMat = new THREE.MeshBasicMaterial({ color: '#FFAB91', transparent: true, opacity: 0.8 });
-    const leftBlush = new THREE.Mesh(blushGeo, blushMat);
-    leftBlush.position.set(-0.5, 1.1, 0.88);
-    leftBlush.rotation.y = -0.3;
-    petGroup.add(leftBlush);
-
-    const rightBlush = new THREE.Mesh(blushGeo, blushMat);
-    rightBlush.position.set(0.5, 1.1, 0.88);
-    rightBlush.rotation.y = 0.3;
-    petGroup.add(rightBlush);
-
-    scene.add(petGroup);
-
-    zzzGroup = new THREE.Group();
-    scene.add(zzzGroup);
-    zzzGroup.visible = false;
-
-    const zTexture = createZTexture();
-    const zMaterial = new THREE.SpriteMaterial({ map: zTexture, color: 0x555555, transparent: true });
-
-    for (let i = 0; i < 3; i++) {
-      const zSprite = new THREE.Sprite(zMaterial.clone());
-      zSprite.scale.set(0.5, 0.5, 1);
-      zSprite.userData = { speed: 0.02 + Math.random() * 0.01 };
-      resetZSprite(zSprite, i);
-      zzzGroup.add(zSprite);
-    }
-  };
-
   const spawnPoop = () => {
-    if (!scene) return;
-    const poopGeo = new THREE.ConeGeometry(0.2, 0.4, 8);
-    const poopMat = new THREE.MeshToonMaterial({ color: '#5D4037' });
-    const poop = new THREE.Mesh(poopGeo, poopMat);
-    const angle = Math.random() * Math.PI * 2;
-    const radius = 1.5 + Math.random();
-    poop.position.set(Math.cos(angle) * radius, 0.2, Math.sin(angle) * radius);
-    poop.castShadow = true;
-
-    const outlineGeo = new THREE.ConeGeometry(0.2, 0.4, 8);
-    const outlineMat = new THREE.MeshBasicMaterial({ color: '#222', side: THREE.BackSide });
-    const outline = new THREE.Mesh(outlineGeo, outlineMat);
-    outline.scale.set(1.1, 1.1, 1.1);
-    poop.add(outline);
-
-    scene.add(poop);
-    poopObjects.push(poop);
-    poopCount.value++;
+    if (renderer.spawnPoop()) poopCount.value++;
   };
 
   const clearPoop = () => {
-    if (!scene) return;
-    poopObjects.forEach((obj) => scene.remove(obj));
-    poopObjects.length = 0;
+    renderer.clearPoop();
     poopCount.value = 0;
-  };
-
-  const animate = () => {
-    animationFrameId = requestAnimationFrame(animate);
-    time += 0.05;
-
-    if (isAlive.value && petBody && petGroup) {
-      if (!isSleeping.value && !currentAction.value) {
-        petBody.scale.y = 1 + Math.sin(time) * 0.03;
-        petBody.scale.x = 1 - Math.sin(time) * 0.03;
-        petBody.scale.z = 1 - Math.sin(time) * 0.03;
-        petGroup.position.y = Math.sin(time * 2) * 0.1;
-      }
-
-      if (currentAction.value === 'eating') {
-        petGroup.position.y = Math.abs(Math.sin(time * 5)) * 0.8;
-        petBody.scale.set(1, 1, 1);
-      } else if (currentAction.value === 'playing') {
-        petGroup.rotation.y += 0.1;
-        petGroup.position.y = Math.abs(Math.sin(time * 8)) * 1.5;
-      } else if (currentAction.value === 'cleaning') {
-        petGroup.rotation.z = Math.sin(time * 10) * 0.2;
-        petGroup.position.y = 0;
-      } else if (isSleeping.value) {
-        petBody.scale.y = 0.8 + Math.sin(time * 0.5) * 0.02;
-        petBody.scale.x = 1.1 - Math.sin(time * 0.5) * 0.02;
-        petBody.scale.z = 1.1 - Math.sin(time * 0.5) * 0.02;
-        petGroup.rotation.y = 0;
-        petGroup.rotation.z = 0;
-
-        if (zzzGroup) {
-          zzzGroup.visible = true;
-          zzzGroup.children.forEach((zSprite: THREE.Sprite, index: number) => {
-            if (zSprite.userData.delay > 0) {
-              zSprite.userData.delay--;
-            } else {
-              zSprite.position.y += zSprite.userData.speed;
-              zSprite.position.x += Math.sin(time + index) * 0.01;
-              const material = zSprite.material as THREE.SpriteMaterial;
-              if (zSprite.position.y < 3.5) {
-                material.opacity = Math.min(1, material.opacity + 0.05);
-              } else {
-                material.opacity -= 0.02;
-              }
-
-              if (material.opacity <= 0 && zSprite.position.y > 3.5) {
-                resetZSprite(zSprite, 0);
-              }
-            }
-          });
-        }
-      } else if (zzzGroup && zzzGroup.visible) {
-        zzzGroup.visible = false;
-        zzzGroup.children.forEach((sprite: THREE.Sprite, index: number) => resetZSprite(sprite, index));
-      }
-    }
-
-    if (renderer && camera && scene) renderer.render(scene, camera);
   };
 
   const startGameLoop = () => {
@@ -456,30 +241,23 @@ export const usePetGame = (apiKey = '') => {
     deathReason.value = '';
     clearPoop();
     clearActionTimeout();
-    if (petGroup) petGroup.rotation.z = 0;
+    renderer.resetPose();
     if (gameInterval) clearInterval(gameInterval);
     startGameLoop();
   };
 
-  const onWindowResize = () => {
-    if (!camera || !renderer) return;
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  };
-
   onMounted(() => {
-    initThreeJS();
-    animate();
+    renderer.mount();
+    renderer.setSleeping(isSleeping.value);
+    renderer.setAction(currentAction.value);
+    renderer.setAlive(isAlive.value);
     startGameLoop();
-    window.addEventListener('resize', onWindowResize);
   });
 
   onUnmounted(() => {
-    window.removeEventListener('resize', onWindowResize);
     clearInterval(gameInterval);
-    cancelAnimationFrame(animationFrameId);
     clearActionTimeout();
+    renderer.unmount();
   });
 
   return {
